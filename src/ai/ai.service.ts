@@ -6,13 +6,38 @@ import axios from 'axios';
 import * as dns from 'dns';
 
 // Set DNS resolver to use Google DNS
-dns.setServers(['8.8.8.8', '8.8.4.4']);
+dns.setServers(['8.8.8.8', '8.8.4.4', '1.1.1.1']);
 
 @Injectable()
 export class AiService {
   private readonly apiKey: string;
-  // Using Hugging Face with smaller, faster model
-  private readonly apiUrl = 'https://api-inference.huggingface.co/models/runwayml/stable-diffusion-v1-5';
+  // Using multiple fallback APIs
+  private readonly apis = [
+    {
+      name: 'Hugging Face',
+      url: 'https://api-inference.huggingface.co/models/runwayml/stable-diffusion-v1-5',
+      method: 'POST',
+      headers: (key: string) => ({
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
+      }),
+      body: (prompt: string) => ({ inputs: prompt, options: { wait_for_model: true } }),
+    },
+    {
+      name: 'DALL-E Mini Clone',
+      url: 'https://backend.craiyon.com/generate',
+      method: 'POST',
+      headers: () => ({ 'Content-Type': 'application/json' }),
+      body: (prompt: string) => ({ prompt }),
+      parseResponse: (data: any) => {
+        // Returns base64 images
+        if (data.images && data.images[0]) {
+          return Buffer.from(data.images[0], 'base64');
+        }
+        throw new Error('No image returned');
+      }
+    }
+  ];
 
   constructor(
     private configService: ConfigService,
@@ -21,35 +46,44 @@ export class AiService {
   }
 
   async generateImage(prompt: string): Promise<Buffer> {
-    try {
-      console.log('🎨 Generating image for prompt:', prompt);
-      console.log('🔑 Using API key:', this.apiKey ? 'Present' : 'Missing');
-      
-      const response = await axios.post(
-        this.apiUrl,
-        { 
-          inputs: prompt,
-          options: { wait_for_model: true }
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${this.apiKey}`,
-            'Content-Type': 'application/json',
-          },
-          responseType: 'arraybuffer',
-          timeout: 120000, // 2 minutes
-        }
-      );
+    console.log('🎨 Generating image for prompt:', prompt);
+    console.log('🔑 Using API key:', this.apiKey ? 'Present' : 'Missing');
 
-      console.log('✅ Image generated successfully');
-      return Buffer.from(response.data);
-    } catch (error) {
-      console.error('❌ AI generation error:', error.message);
-      if (error.response) {
-        console.error('Status:', error.response.status);
-        console.error('Data:', error.response.data?.toString());
+    // Try each API in sequence
+    for (const api of this.apis) {
+      try {
+        console.log(`🔄 Trying ${api.name}...`);
+        
+        const config: any = {
+          method: api.method,
+          url: api.url,
+          headers: api.headers(this.apiKey),
+          data: api.body(prompt),
+          timeout: 120000,
+          responseType: api.parseResponse ? 'json' : 'arraybuffer',
+        };
+
+        const response = await axios(config);
+        
+        let imageBuffer: Buffer;
+        if (api.parseResponse) {
+          imageBuffer = api.parseResponse(response.data);
+        } else {
+          imageBuffer = Buffer.from(response.data);
+        }
+
+        console.log(`✅ Image generated successfully with ${api.name}`);
+        return imageBuffer;
+      } catch (error) {
+        console.error(`❌ ${api.name} failed:`, error.message);
+        if (error.response) {
+          console.error('Status:', error.response.status);
+        }
+        // Continue to next API
       }
-      throw new Error('Rasm yaratishda xatolik. Iltimos qayta urinib ko\'ring.');
     }
+
+    // All APIs failed
+    throw new Error('Hamma AI xizmatlari ishlamadi. Iltimos keyinroq urinib ko\'ring.');
   }
 }
