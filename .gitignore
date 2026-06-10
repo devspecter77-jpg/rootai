@@ -9,7 +9,7 @@ yarn.lock
 .env.*.local
 
 # Build
-dist/
+# dist/ (needed for Railway deployment)
 build/
 
 # Logs
