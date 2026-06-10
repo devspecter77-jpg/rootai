@@ -24,6 +24,39 @@ export class AiService {
       body: (prompt: string) => ({ inputs: prompt, options: { wait_for_model: true } }),
     },
     {
+      name: 'Segmind',
+      url: 'https://api.segmind.com/v1/sd1.5-txt2img',
+      method: 'POST',
+      headers: () => ({
+        'Content-Type': 'application/json',
+      }),
+      body: (prompt: string) => ({
+        prompt,
+        negative_prompt: 'bad quality, blurry',
+        samples: 1,
+        scheduler: 'UniPC',
+        num_inference_steps: 20,
+        guidance_scale: 7.5,
+        seed: Math.floor(Math.random() * 1000000),
+        img_width: 512,
+        img_height: 512,
+        base64: false,
+      }),
+    },
+    {
+      name: 'Prodia',
+      url: 'https://api.prodia.com/generate',
+      method: 'POST',
+      headers: () => ({
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0',
+      }),
+      body: (prompt: string) => ({
+        prompt,
+        model: 'dreamshaper_8.safetensors [879db523c3]',
+      }),
+    },
+    {
       name: 'DALL-E Mini Clone',
       url: 'https://backend.craiyon.com/generate',
       method: 'POST',
